@@ -1,4 +1,3 @@
-
 extends RigidBody3D
 class_name IdentityCube
 
@@ -16,7 +15,6 @@ var use_counts: Dictionary = {
 
 
 func register_use(action: String) -> void:
-
 	# Only accept recognized interactions
 	if not use_counts.has(action):
 		return
@@ -31,14 +29,11 @@ func register_use(action: String) -> void:
 	print("Current classification: ", get_classification())
 	
 	
-
 func get_classification() -> String:
-
 	var highest_count: int = 0
 	var classification: String = "UNDEFINED"
 
 	for action in use_counts:
-
 		if use_counts[action] > highest_count:
 			highest_count = use_counts[action]
 			classification = action

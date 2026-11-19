@@ -24,6 +24,16 @@ func _physics_process(_delta: float) -> void:
 	if player == null:
 		return
 
+	# Read the current selection and classification every tick so changes apply immediately.
+	var target_distance: float = preferred_distance
+	var cube: IdentityCube = player.get_selected_cube()
+	if cube != null:
+		match cube.get_classification():
+			"KEY":
+				target_distance = 2.0
+			"WEAPON":
+				target_distance = 7.0
+
 	# Calculate the direction toward the player
 	var to_player: Vector3 = player.global_position - global_position
 	to_player.y = 0.0
@@ -36,11 +46,11 @@ func _physics_process(_delta: float) -> void:
 	var direction: Vector3 = to_player.normalized()
 
 	# Too close: move away
-	if distance < preferred_distance - distance_tolerance:
+	if distance < target_distance - distance_tolerance:
 		velocity = -direction * move_speed
 
 	# Too far: move closer
-	elif distance > preferred_distance + distance_tolerance:
+	elif distance > target_distance + distance_tolerance:
 		velocity = direction * move_speed
 
 	# Within preferred range: remain still

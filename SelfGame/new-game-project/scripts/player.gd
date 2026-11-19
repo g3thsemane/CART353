@@ -138,6 +138,14 @@ func pickup_cube() -> void:
 		update_inventory_display()
 
 
+func get_selected_cube() -> IdentityCube:
+
+	if inventory.is_empty():
+		return null
+
+	return inventory[selected_slot]
+
+
 func cycle_inventory() -> void:
 
 	if inventory.is_empty():
