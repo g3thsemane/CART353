@@ -16,6 +16,8 @@ var gravity: float = 9.8
 
 # Cube inventory
 const MAX_CUBES: int = 3
+const THROW_SPEED: float = 14.0
+const THROW_RELEASE_DISTANCE: float = 0.85
 
 var inventory: Array[IdentityCube] = []
 var selected_slot: int = 0
@@ -62,6 +64,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Left click: use selected cube
 	if event.is_action_pressed("use_cube"):
 		use_selected_cube()
+
+	if event.is_action_pressed("throw_cube"):
+		throw_selected_cube()
 
 
 func _physics_process(delta: float) -> void:
@@ -118,6 +123,7 @@ func pickup_cube() -> void:
 			return
 
 		# Stop the cube's movement
+		cube.cancel_throw()
 		cube.linear_velocity = Vector3.ZERO
 		cube.angular_velocity = Vector3.ZERO
 		cube.freeze = true
@@ -165,9 +171,6 @@ func use_selected_cube() -> void:
 
 	var cube: IdentityCube = inventory[selected_slot]
 
-	# Determine the direction the player faces
-	var forward: Vector3 = -camera.global_transform.basis.z
-
 	# Check whether an interactable target is ahead
 	raycast.force_raycast_update()
 
@@ -181,18 +184,36 @@ func use_selected_cube() -> void:
 				update_inventory_display()
 				return
 
-	# Otherwise deploy the cube into the world
-	cube.global_position = (
-		camera.global_position + forward * 1.6
-	)
+	var forward: Vector3 = -camera.global_transform.basis.z
+	deploy_selected_cube(camera.global_position + forward * 1.6)
+	cube.apply_central_impulse(forward * 2.5)
+
+
+func throw_selected_cube() -> void:
+	var cube: IdentityCube = get_selected_cube()
+	if cube == null:
+		return
+
+	var forward: Vector3 = -camera.global_transform.basis.z
+	var release_position: Vector3 = camera.global_position + forward * THROW_RELEASE_DISTANCE
+	raycast.force_raycast_update()
+	if raycast.is_colliding() and camera.global_position.distance_to(
+		raycast.get_collision_point()
+	) <= THROW_RELEASE_DISTANCE:
+		return
+
+	deploy_selected_cube(release_position)
+	cube.launch(forward * THROW_SPEED)
+
+
+func deploy_selected_cube(release_position: Vector3) -> void:
+	var cube: IdentityCube = inventory[selected_slot]
+	cube.global_position = release_position
 
 	cube.visible = true
 	cube.collision_layer = 1
 	cube.collision_mask = 1
 	cube.freeze = false
-
-	# Give it a small forward impulse
-	cube.apply_central_impulse(forward * 2.5)
 
 	# Remove it from inventory
 	inventory.remove_at(selected_slot)

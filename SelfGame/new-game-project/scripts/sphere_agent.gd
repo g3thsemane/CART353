@@ -2,12 +2,15 @@
 extends CharacterBody3D
 class_name SphereAgent
 
+const WEAPON_DISTANCE: float = 7.0
+const WEAPON_HIT_RETREAT_TIME: float = 3.0
+
 @export var move_speed: float = 2.0
 @export var preferred_distance: float = 4.0
 @export var distance_tolerance: float = 0.5
 
 var player: CharacterBody3D
-
+var _weapon_retreat_remaining: float = 0.0
 
 
 func _ready() -> void:
@@ -19,7 +22,11 @@ func _ready() -> void:
 		print("SUCCESS: Player found!")
 
 
-func _physics_process(_delta: float) -> void:
+func retreat_from_weapon_hit() -> void:
+	_weapon_retreat_remaining = WEAPON_HIT_RETREAT_TIME
+
+
+func _physics_process(delta: float) -> void:
 
 	if player == null:
 		return
@@ -32,7 +39,11 @@ func _physics_process(_delta: float) -> void:
 			"KEY":
 				target_distance = 2.0
 			"WEAPON":
-				target_distance = 7.0
+				target_distance = WEAPON_DISTANCE
+
+	if _weapon_retreat_remaining > 0.0:
+		target_distance = WEAPON_DISTANCE
+		_weapon_retreat_remaining -= delta
 
 	# Calculate the direction toward the player
 	var to_player: Vector3 = player.global_position - global_position
