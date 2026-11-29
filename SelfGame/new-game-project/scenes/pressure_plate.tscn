@@ -1,0 +1,41 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/pressure_plate.gd" id="1_plate"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_sensor"]
+size = Vector3(1.95, 1.0, 1.95)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_base"]
+albedo_color = Color(0.77, 0.77, 0.77, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_base"]
+material = SubResource("StandardMaterial3D_base")
+size = Vector3(1.75, 0.12, 1.75)
+
+[sub_resource type="BoxMesh" id="BoxMesh_top"]
+size = Vector3(1.55, 0.12, 1.55)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_top"]
+size = Vector3(1.55, 0.12, 1.55)
+
+[node name="PressurePlate" type="Area3D"]
+collision_layer = 0
+monitorable = false
+script = ExtResource("1_plate")
+
+[node name="DetectionShape" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.56, 0)
+shape = SubResource("BoxShape3D_sensor")
+
+[node name="Base" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.06, 0)
+mesh = SubResource("BoxMesh_base")
+
+[node name="Top" type="AnimatableBody3D" parent="."]
+position = Vector3(0, 0.18, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Top"]
+mesh = SubResource("BoxMesh_top")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Top"]
+shape = SubResource("BoxShape3D_top")
