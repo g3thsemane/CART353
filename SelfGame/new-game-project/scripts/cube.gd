@@ -67,16 +67,21 @@ func register_use(action: String) -> void:
 	print("Current classification: ", get_classification())
 	
 	
-func get_classification() -> String:
+func get_classification(require_unique: bool = false) -> String:
 	var highest_count: int = 0
 	var classification: String = "UNDEFINED"
+	var tied := false
 
 	for action in use_counts:
-		if use_counts[action] > highest_count:
-			highest_count = use_counts[action]
+		var count: int = use_counts[action]
+		if count > highest_count:
+			highest_count = count
 			classification = action
+			tied = false
+		elif count == highest_count and highest_count > 0:
+			tied = true
 
-	return classification
+	return "UNDEFINED" if require_unique and tied else classification
 
 
 func get_use_history() -> Array[String]:
