@@ -5,7 +5,7 @@
 [ext_resource type="PackedScene" uid="uid://drid3kflvg8is" path="res://scenes/barrier.tscn" id="3_sugp2"]
 [ext_resource type="PackedScene" uid="uid://b8m11lv21qffh" path="res://scenes/sphere_agent.tscn" id="4_jyhfs"]
 [ext_resource type="PackedScene" path="res://scenes/pressure_plate.tscn" id="5_plate"]
-[ext_resource type="Script" path="res://scripts/room_generator.gd" id="6_generator"]
+[ext_resource type="Script" uid="uid://nu4mafyytjeb" path="res://scripts/room_generator.gd" id="6_generator"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_yf5fn"]
 size = Vector3(20, 0.2, 20)
@@ -103,19 +103,19 @@ shape = SubResource("BoxShape3D_sugp2")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.9, 2, 0)
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="WallRight" unique_id=1502939514]
-position = Vector3(0, 0, -5.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5.75)
 mesh = SubResource("BoxMesh_entry_wall")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="WallRight" unique_id=1353040435]
-position = Vector3(0, 0, -5.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5.75)
 shape = SubResource("BoxShape3D_entry_wall")
 
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="WallRight"]
-position = Vector3(0, 0, 5.75)
+[node name="MeshInstance3D2" type="MeshInstance3D" parent="WallRight" unique_id=2064234518]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5.75)
 mesh = SubResource("BoxMesh_entry_wall")
 
-[node name="CollisionShape3D2" type="CollisionShape3D" parent="WallRight"]
-position = Vector3(0, 0, 5.75)
+[node name="CollisionShape3D2" type="CollisionShape3D" parent="WallRight" unique_id=347652170]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5.75)
 shape = SubResource("BoxShape3D_entry_wall")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=330647065]
@@ -153,9 +153,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5999999, -5)
 [node name="SphereAgent" parent="." unique_id=209545177 instance=ExtResource("4_jyhfs")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -2)
 
-[node name="PressurePlate" parent="." instance=ExtResource("5_plate")]
-position = Vector3(-2, 0.1, 2)
+[node name="PressurePlate" parent="." unique_id=1567473883 instance=ExtResource("5_plate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.1, 2)
 
-[node name="RoomGenerator" type="Node3D" parent="."]
-position = Vector3(10, 0.1, 0)
+[node name="RoomGenerator" type="Node3D" parent="." unique_id=264163470]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.1, 0)
 script = ExtResource("6_generator")

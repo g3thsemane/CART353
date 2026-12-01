@@ -10,6 +10,13 @@ const CUBE_SCENE := preload("res://scenes/cube.tscn")
 const ENCOUNTER_PROFILES: Array[String] = ["KEY", "WEAPON", "WEIGHT"]
 const BAY_WIDTH: float = 5.5
 const BAY_DEPTH: float = 5.0
+const SPHERE_SPAWN_POINTS: Array[Vector2] = [
+	Vector2(0, 4.15),
+	Vector2(-1.65, 4.15),
+	Vector2(1.65, 4.15),
+	Vector2(0.8, 2.65),
+	Vector2(-0.8, 2.65),
+]
 const ENTRY_CELL := Vector2i.ZERO
 const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 	ENTRY_CELL,
@@ -39,6 +46,14 @@ const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 @export_range(0.0, 1.0, 0.01) var weight_plate_chance: float = 0.85
 @export_range(0.0, 1.0, 0.01) var neutral_encounter_chance: float = 0.0
 @export_range(0.0, 1.0, 0.01) var weapon_fill_multiplier: float = 0.5
+
+@export_group("Sphere Flocking")
+@export_range(1, 5) var sphere_count: int = 4
+@export_range(1.0, 10.0, 0.1) var sphere_neighbor_radius: float = SphereAgent.DEFAULT_NEIGHBOR_RADIUS
+@export_range(1.1, 4.0, 0.1) var sphere_separation_radius: float = SphereAgent.DEFAULT_SEPARATION_RADIUS
+@export_range(0.0, 4.0, 0.05) var sphere_separation_weight: float = SphereAgent.DEFAULT_SEPARATION_WEIGHT
+@export_range(0.0, 2.0, 0.05) var sphere_cohesion_weight: float = SphereAgent.DEFAULT_COHESION_WEIGHT
+@export_range(0.0, 2.0, 0.05) var sphere_alignment_weight: float = SphereAgent.DEFAULT_ALIGNMENT_WEIGHT
 
 var _player: Player
 var _next_room_index: int = 1
@@ -164,24 +179,45 @@ func _encounter_side(room: Room, encounter: String, rng: RandomNumberGenerator) 
 
 func _spawn_encounter(room: Room, encounter: String, side: int, room_index: int) -> String:
 	var object: Node3D
+	var encounter_name: String
 	match encounter:
 		"KEY":
 			object = BARRIER_SCENE.instantiate()
 			object.position = Vector3(0, 1.5, side * 4.25)
+			encounter_name = "Barrier"
 		"WEAPON":
-			object = SPHERE_SCENE.instantiate()
-			object.position = Vector3(0, 1.5, side * 4.15)
+			encounter_name = "%d sphere agent(s)" % _spawn_flock(room, side)
 		"WEIGHT":
 			object = PLATE_SCENE.instantiate()
 			object.position = Vector3(0, 0, side * 3.8)
-	room.add_child(object)
+			encounter_name = "PressurePlate"
+	if object != null:
+		room.add_child(object)
 
 	var cube := CUBE_SCENE.instantiate() as IdentityCube
 	cube.name = "EncounterCube"
 	cube.cube_id = 4 + room_index
 	cube.position = Vector3(-1.65, 0.4, side * 2.15)
 	room.add_child(cube)
-	return "%s, spare cube" % object.name
+	return "%s, spare cube" % encounter_name
+
+
+func _spawn_flock(room: Room, side: int) -> int:
+	var count := clampi(sphere_count, 1, SPHERE_SPAWN_POINTS.size())
+	var inset := Room.WALL_THICKNESS + SphereAgent.BODY_RADIUS
+	var half_bounds := Vector2(room.room_width, room.room_depth) * 0.5 - Vector2.ONE * inset
+	for index in range(count):
+		var sphere := SPHERE_SCENE.instantiate() as SphereAgent
+		var point := SPHERE_SPAWN_POINTS[index]
+		sphere.position = Vector3(point.x, 1.5, side * point.y)
+		sphere.room_bounds = Rect2(-half_bounds, half_bounds * 2.0)
+		sphere.neighbor_radius = sphere_neighbor_radius
+		sphere.separation_radius = sphere_separation_radius
+		sphere.separation_weight = sphere_separation_weight
+		sphere.cohesion_weight = sphere_cohesion_weight
+		sphere.alignment_weight = sphere_alignment_weight
+		room.add_child(sphere, true)
+	return count
 
 
 func _update_frontier(room_index: int) -> void:
