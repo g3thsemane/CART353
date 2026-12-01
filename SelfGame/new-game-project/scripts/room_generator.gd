@@ -40,11 +40,24 @@ const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 @export_range(0, 10) var automaton_iterations: int = 3
 @export var random_seed: int = 353
 
+@export_group("Interior Architecture")
+## Maximum seeded change to the initial fill probability in either direction per room.
+@export_range(0.0, 0.25, 0.01) var density_variation: float = 0.06
+## Relative likelihood of each form. Zero disables that form.
+@export_range(0.0, 5.0, 0.1) var partition_weight: float = 1.0
+@export_range(0.0, 5.0, 0.1) var column_weight: float = 1.0
+@export_range(0.0, 5.0, 0.1) var volume_weight: float = 1.0
+## Minimum and maximum heights in meters before profile scaling and the room height limit.
+@export var structure_height_range := Vector2(0.7, 3.8)
+## Minimum and maximum footprint scale relative to the cells a form occupies.
+@export var footprint_scale_range := Vector2(0.55, 0.95)
+
 @export_group("Classification Profiles")
 @export_range(0.0, 1.0, 0.01) var key_barrier_chance: float = 0.85
 @export_range(0.0, 1.0, 0.01) var weapon_sphere_chance: float = 0.85
 @export_range(0.0, 1.0, 0.01) var weight_plate_chance: float = 0.85
 @export_range(0.0, 1.0, 0.01) var neutral_encounter_chance: float = 0.0
+## Fraction of the automaton's eligible structures retained in WEAPON rooms.
 @export_range(0.0, 1.0, 0.01) var weapon_fill_multiplier: float = 0.5
 
 @export_group("Sphere Flocking")
@@ -112,13 +125,30 @@ func _generate_room(room_index: int) -> void:
 	var side := _encounter_side(room, encounter, rng)
 	var clear_areas: Array[Rect2] = []
 	if side != 0:
-		clear_areas.append(Rect2(-BAY_WIDTH * 0.5, minf(0.0, side * BAY_DEPTH), BAY_WIDTH, BAY_DEPTH))
+		var width := BAY_WIDTH
+		if encounter == "WEAPON":
+			width = maxf(width, room_width * 0.65)
+		clear_areas.append(Rect2(-width * 0.5, minf(0.0, side * BAY_DEPTH), width, BAY_DEPTH))
 
-	var fill := initial_fill_probability
-	if classification == "WEAPON":
-		fill *= weapon_fill_multiplier
+	var fill := initial_fill_probability + rng.randf_range(-density_variation, density_variation)
+	var form_weights := Vector3(partition_weight, column_weight, volume_weight)
+	var heights := structure_height_range
+	var retention := 1.0
+	match classification:
+		"KEY":
+			fill += 0.08
+			form_weights *= Vector3(4.0, 1.0, 1.0)
+			heights *= 1.25
+		"WEAPON":
+			form_weights *= Vector3(0.35, 2.0, 0.75)
+			retention = weapon_fill_multiplier
+		"WEIGHT":
+			fill += 0.1
+			form_weights *= Vector3(0.5, 0.75, 4.0)
+			heights *= 0.55
 	room.generate_interior(
-		Vector2i(grid_width, grid_depth), cell_size, fill, automaton_iterations, rng, clear_areas
+		Vector2i(grid_width, grid_depth), cell_size, clampf(fill, 0.0, 1.0), automaton_iterations,
+		rng, clear_areas, form_weights, heights, footprint_scale_range, retention
 	)
 
 	var encounter_summary := "none" if encounter.is_empty() else "none (no suitable placement)"

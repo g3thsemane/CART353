@@ -3,11 +3,11 @@ extends StaticBody3D
 const FLOOR_THICKNESS: float = 0.2
 const WALL_THICKNESS: float = 0.2
 const DOORWAY_WIDTH: float = 3.0
-const INTERIOR_BLOCK_HEIGHT: float = 1.8
 const INTERIOR_WALL_CLEARANCE: float = 0.8
 const CellularAutomaton = preload("res://scripts/room_cellular_automaton.gd")
 
 enum Opening { WEST = 1, EAST = 2, NORTH = 4, SOUTH = 8 }
+enum Form { PARTITION, COLUMN, VOLUME }
 const OPENING_BY_DIRECTION: Dictionary[Vector2i, int] = {
 	Vector2i.LEFT: Opening.WEST,
 	Vector2i.RIGHT: Opening.EAST,
@@ -41,8 +41,16 @@ func generate_interior(
 	fill_probability: float,
 	iterations: int,
 	rng: RandomNumberGenerator,
-	extra_clear_areas: Array[Rect2] = []
+	extra_clear_areas: Array[Rect2],
+	form_weights: Vector3,
+	height_range: Vector2,
+	footprint_range: Vector2,
+	retention: float
 ) -> void:
+	if form_weights == Vector3.ZERO or retention <= 0.0:
+		return
+
+	var weights := PackedFloat32Array([form_weights.x, form_weights.y, form_weights.z])
 	var cells := CellularAutomaton.generate(dimensions, fill_probability, iterations, rng)
 	var usable_size := Vector2(room_width, room_depth) - Vector2.ONE * 2.0 * (
 		WALL_THICKNESS + INTERIOR_WALL_CLEARANCE
@@ -54,8 +62,8 @@ func generate_interior(
 	var grid_origin := Vector2(dimensions) * cell_extents * -0.5
 	var passages := _doorway_passages()
 	passages.append_array(extra_clear_areas)
-	var block_size := Vector3(fitted_cell_size, INTERIOR_BLOCK_HEIGHT, fitted_cell_size)
 
+	# Carve the whole grid before merging occupied cells into larger forms.
 	for index in range(cells.size()):
 		if cells[index] == 0:
 			continue
@@ -66,9 +74,70 @@ func generate_interior(
 			if passage.intersects(footprint):
 				cells[index] = 0
 				break
-		if cells[index] == 1:
-			var center := footprint.get_center()
-			add_box(self, Vector3(center.x, INTERIOR_BLOCK_HEIGHT * 0.5, center.y), block_size)
+
+	var min_height := clampf(minf(height_range.x, height_range.y), 0.1, wall_height)
+	var max_height := clampf(maxf(height_range.x, height_range.y), min_height, wall_height)
+	var min_scale := clampf(minf(footprint_range.x, footprint_range.y), 0.1, 1.0)
+	var max_scale := clampf(maxf(footprint_range.x, footprint_range.y), min_scale, 1.0)
+	for y in range(dimensions.y):
+		for x in range(dimensions.x):
+			if cells[y * dimensions.x + x] == 0:
+				continue
+			var coordinate := Vector2i(x, y)
+			var form := rng.rand_weighted(weights)
+			var span := Vector2i.ONE
+			var scale := Vector2(
+				rng.randf_range(min_scale, max_scale), rng.randf_range(min_scale, max_scale)
+			)
+			var height_fraction := rng.randf()
+			match form:
+				Form.PARTITION:
+					var length := rng.randi_range(2, 3)
+					var along_x := _occupied_span(cells, dimensions, coordinate, Vector2i.RIGHT, length)
+					var along_z := _occupied_span(cells, dimensions, coordinate, Vector2i.DOWN, length)
+					if along_x > along_z or (along_x == along_z and rng.randf() < 0.5):
+						span.x = along_x
+						scale.y *= 0.32
+					else:
+						span.y = along_z
+						scale.x *= 0.32
+					height_fraction = lerpf(0.4, 1.0, height_fraction)
+				Form.COLUMN:
+					scale = Vector2.ONE * scale.x * 0.65
+					height_fraction = lerpf(0.6, 1.0, height_fraction)
+				Form.VOLUME:
+					span.x = _occupied_span(cells, dimensions, coordinate, Vector2i.RIGHT, 2)
+					span.y = _occupied_span(cells, dimensions, coordinate, Vector2i.DOWN, 2)
+					if span == Vector2i(2, 2) and cells[(y + 1) * dimensions.x + x + 1] == 0:
+						if rng.randf() < 0.5:
+							span.x = 1
+						else:
+							span.y = 1
+					height_fraction *= 0.75
+
+			for row in range(y, y + span.y):
+				for column in range(x, x + span.x):
+					cells[row * dimensions.x + column] = 0
+			if retention < 1.0 and rng.randf() >= retention:
+				continue
+
+			var center := grid_origin + (Vector2(coordinate) + Vector2(span) * 0.5) * cell_extents
+			var footprint_size := Vector2(span) * cell_extents * scale
+			var height := lerpf(min_height, max_height, height_fraction)
+			add_box(
+				self, Vector3(center.x, height * 0.5, center.y),
+				Vector3(footprint_size.x, height, footprint_size.y)
+			)
+
+
+func _occupied_span(
+	cells: PackedByteArray, dimensions: Vector2i, start: Vector2i, direction: Vector2i, limit: int
+) -> int:
+	for step in range(1, limit):
+		var cell := start + direction * step
+		if cell.x >= dimensions.x or cell.y >= dimensions.y or cells[cell.y * dimensions.x + cell.x] == 0:
+			return step
+	return limit
 
 
 func _doorway_passages() -> Array[Rect2]:
