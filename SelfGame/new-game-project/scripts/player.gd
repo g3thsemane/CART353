@@ -1,4 +1,3 @@
-
 extends CharacterBody3D
 
 # Movement settings
@@ -29,7 +28,6 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-
 	# Escape releases the cursor
 	if event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -70,7 +68,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-
 	# Gravity
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -102,7 +99,6 @@ func _physics_process(delta: float) -> void:
 
 
 func pickup_cube() -> void:
-
 	# Maximum inventory capacity
 	if inventory.size() >= MAX_CUBES:
 		print("Inventory full")
@@ -116,7 +112,6 @@ func pickup_cube() -> void:
 	var object = raycast.get_collider()
 
 	if object is IdentityCube:
-
 		var cube: IdentityCube = object
 
 		if inventory.has(cube):
@@ -145,7 +140,6 @@ func pickup_cube() -> void:
 
 
 func get_selected_cube() -> IdentityCube:
-
 	if inventory.is_empty():
 		return null
 
@@ -153,7 +147,6 @@ func get_selected_cube() -> IdentityCube:
 
 
 func cycle_inventory() -> void:
-
 	if inventory.is_empty():
 		return
 
@@ -165,7 +158,6 @@ func cycle_inventory() -> void:
 
 
 func use_selected_cube() -> void:
-
 	if inventory.is_empty():
 		return
 
@@ -184,7 +176,7 @@ func use_selected_cube() -> void:
 				update_inventory_display()
 				return
 
-	var forward: Vector3 = -camera.global_transform.basis.z
+	var forward: Vector3 = - camera.global_transform.basis.z
 	deploy_selected_cube(camera.global_position + forward * 1.6)
 	cube.apply_central_impulse(forward * 2.5)
 
@@ -194,7 +186,7 @@ func throw_selected_cube() -> void:
 	if cube == null:
 		return
 
-	var forward: Vector3 = -camera.global_transform.basis.z
+	var forward: Vector3 = - camera.global_transform.basis.z
 	var release_position: Vector3 = camera.global_position + forward * THROW_RELEASE_DISTANCE
 	raycast.force_raycast_update()
 	if raycast.is_colliding() and camera.global_position.distance_to(
@@ -227,11 +219,9 @@ func deploy_selected_cube(release_position: Vector3) -> void:
 
 
 func update_inventory_display() -> void:
-
 	var display_text: String = "INVENTORY\n"
 
 	for i in range(MAX_CUBES):
-
 		var slot_text: String = "EMPTY"
 
 		if i < inventory.size():

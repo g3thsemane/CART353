@@ -7,21 +7,20 @@ const BARRIER_SCENE := preload("res://scenes/barrier.tscn")
 const SPHERE_SCENE := preload("res://scenes/sphere_agent.tscn")
 const PLATE_SCENE := preload("res://scenes/pressure_plate.tscn")
 const CUBE_SCENE := preload("res://scenes/cube.tscn")
-const ENCOUNTER_PROFILES: Array[String] = ["KEY", "WEAPON", "WEIGHT"]
-const BAY_WIDTH: float = 5.5
-const BAY_DEPTH: float = 5.0
+enum Encounter { KEY, WEAPON, WEIGHT }
+const ENCOUNTER_TYPES: Array[String] = ["KEY", "WEAPON", "WEIGHT"]
+# Phase endpoints use encounter density, classification bias, and environmental complexity in order.
+const INTRO_PROGRESSION := Vector3(0.0, 0.0, 0.5)
+const BAY_WIDTH: float = 2.35
+const BAY_DEPTH: float = 3.1
+const BAY_SPACING: float = 3.65
+const BARRIER_SCALE: float = 0.55
 const SPHERE_SPAWN_POINTS: Array[Vector2] = [
-	Vector2(0, 4.15),
-	Vector2(-1.65, 4.15),
-	Vector2(1.65, 4.15),
-	Vector2(0.8, 2.65),
-	Vector2(-0.8, 2.65),
-]
-const ENTRY_CELL := Vector2i.ZERO
-const PROTOTYPE_LAYOUT: Array[Vector2i] = [
-	ENTRY_CELL,
-	Vector2i(1, 0),
-	Vector2i(2, 0),
+	Vector2(0, 0),
+	Vector2(-0.59, 0.86),
+	Vector2(0.59, -0.86),
+	Vector2(0.59, 0.86),
+	Vector2(-0.59, -0.86),
 ]
 
 @export_range(5.0, 40.0, 0.5) var room_width: float = 12.0
@@ -30,6 +29,30 @@ const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 @export_range(0.0, 12.0, 0.5) var room_spacing: float = 2.0
 ## Distance from the current room's exit at which the next room is generated.
 @export_range(2.0, 6.0, 0.25) var generation_distance: float = 3.0
+
+@export_group("Progression")
+## Number of generated rooms after the starter area. The last room has only its shell and light.
+@export_range(3, 24, 1, "or_greater") var room_count: int = 12
+## Last room of Emergence. Boundaries are clamped to leave at least one room per phase.
+@export_range(1, 22, 1, "or_greater") var emergence_end_room: int = 4
+## Last room of Reinforcement. Dissolution starts in the following room.
+@export_range(2, 23, 1, "or_greater") var reinforcement_end_room: int = 9
+
+@export_subgroup("Encounter Density")
+## Target number of encounters at each phase endpoint, subject to available bays.
+@export_range(0.0, 6.0, 0.1) var emergence_encounter_density: float = 3.0
+@export_range(0.0, 6.0, 0.1) var peak_encounter_density: float = 6.0
+
+@export_subgroup("Classification Bias")
+## Strength of the matching encounter's probability boost. Other types retain positive weights.
+@export_range(0.0, 1.0, 0.01) var emergence_classification_bias: float = 0.24
+@export_range(0.0, 1.0, 0.01) var peak_classification_bias: float = 1.0
+@export_range(1.0, 10.0, 0.1) var dominant_encounter_weight: float = 6.0
+
+@export_subgroup("Environmental Complexity")
+## Scales automaton fill, structure size variation, and the strength of architectural profiles.
+@export_range(0.0, 1.0, 0.01) var emergence_environmental_complexity: float = 0.6
+@export_range(0.0, 1.0, 0.01) var peak_environmental_complexity: float = 1.0
 
 @export_group("Cellular Automata")
 @export_range(4, 24) var grid_width: int = 8
@@ -52,15 +75,11 @@ const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 ## Minimum and maximum footprint scale relative to the cells a form occupies.
 @export var footprint_scale_range := Vector2(0.55, 0.95)
 
-@export_group("Classification Profiles")
-@export_range(0.0, 1.0, 0.01) var key_barrier_chance: float = 0.85
-@export_range(0.0, 1.0, 0.01) var weapon_sphere_chance: float = 0.85
-@export_range(0.0, 1.0, 0.01) var weight_plate_chance: float = 0.85
-@export_range(0.0, 1.0, 0.01) var neutral_encounter_chance: float = 0.0
 ## Fraction of the automaton's eligible structures retained in WEAPON rooms.
 @export_range(0.0, 1.0, 0.01) var weapon_fill_multiplier: float = 0.5
 
 @export_group("Sphere Flocking")
+## Total sphere budget per room, divided among its weapon encounters.
 @export_range(1, 5) var sphere_count: int = 4
 @export_range(1.0, 10.0, 0.1) var sphere_neighbor_radius: float = SphereAgent.DEFAULT_NEIGHBOR_RADIUS
 @export_range(1.1, 4.0, 0.1) var sphere_separation_radius: float = SphereAgent.DEFAULT_SEPARATION_RADIUS
@@ -71,10 +90,12 @@ const PROTOTYPE_LAYOUT: Array[Vector2i] = [
 var _player: Player
 var _next_room_index: int = 1
 var _frontier: StaticBody3D
+var _emergence_encounters := Vector3i.ZERO
 
 
 func _ready() -> void:
 	_player = get_tree().get_first_node_in_group("player") as Player
+	room_count = maxi(room_count, 3)
 	_generate_room(0)
 	set_physics_process(_player != null)
 
@@ -90,81 +111,156 @@ func _physics_process(_delta: float) -> void:
 	var room_index := _next_room_index
 	_next_room_index += 1
 	_generate_room(room_index)
-	if _next_room_index >= PROTOTYPE_LAYOUT.size():
+	if _next_room_index >= room_count:
 		set_physics_process(false)
 
 
-func _room_center(cell: Vector2i) -> Vector3:
+func _room_center(room_index: int) -> Vector3:
 	# The generator origin is the floor-level center of the starter room doorway.
-	return Vector3(
-		room_width * 0.5 + room_spacing + cell.x * (room_width + room_spacing),
-		0,
-		cell.y * (room_depth + room_spacing)
-	)
+	return Vector3(room_width * 0.5 + room_spacing + room_index * (room_width + room_spacing), 0, 0)
 
 
 func _generate_room(room_index: int) -> void:
-	var classification := _active_classification()
-	var cell := PROTOTYPE_LAYOUT[room_index]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([random_seed, cell])
+	var room_number := room_index + 1
+	var is_final := room_number == room_count
+	var emergence_end := clampi(emergence_end_room, 1, room_count - 2)
+	var reinforcement_end := clampi(reinforcement_end_room, emergence_end + 1, room_count - 1)
+	var emergence := INTRO_PROGRESSION
+	if emergence_end > 1:
+		emergence = Vector3(
+			emergence_encounter_density, emergence_classification_bias, emergence_environmental_complexity
+		)
+	var peak := Vector3(peak_encounter_density, peak_classification_bias, peak_environmental_complexity)
+	var phase: String
+	var progression: Vector3
+	if room_number <= emergence_end:
+		phase = "Emergence"
+		progression = INTRO_PROGRESSION.lerp(emergence, float(room_index) / maxi(1, emergence_end - 1))
+	elif room_number <= reinforcement_end:
+		phase = "Reinforcement"
+		progression = emergence.lerp(peak, inverse_lerp(emergence_end, reinforcement_end, room_number))
+	else:
+		phase = "Dissolution"
+		progression = peak.lerp(Vector3.ZERO, inverse_lerp(reinforcement_end, room_count, room_number))
 
+	var classification := _active_classification()
 	var room := ROOM_SCENE.instantiate() as Room
-	room.name = "Room_%d_%d" % [cell.x, cell.y]
-	room.position = _room_center(cell)
+	room.name = "Room_%d_0" % room_index
+	room.position = _room_center(room_index)
 	room.room_width = room_width
 	room.room_depth = room_depth
 	room.wall_height = wall_height
-	room.openings = Room.Opening.WEST if cell == ENTRY_CELL else 0
-	for direction in Room.OPENING_BY_DIRECTION:
-		if PROTOTYPE_LAYOUT.has(cell + direction):
-			room.openings |= Room.OPENING_BY_DIRECTION[direction]
+	room.openings = Room.Opening.WEST
+	if not is_final:
+		room.openings |= Room.Opening.EAST
 	add_child(room)
 
-	var encounter := _roll_encounter(classification, rng)
-	var side := _encounter_side(room, encounter, rng)
-	var clear_areas: Array[Rect2] = []
-	if side != 0:
-		var width := BAY_WIDTH
-		if encounter == "WEAPON":
-			width = maxf(width, room_width * 0.65)
-		clear_areas.append(Rect2(-width * 0.5, minf(0.0, side * BAY_DEPTH), width, BAY_DEPTH))
+	var counts := Vector3i.ZERO
+	if not is_final:
+		counts = _populate_room(room, room_index, classification, progression, emergence_end)
+	if room_spacing > 0.0:
+		var corridor_center := room.position - Vector3.RIGHT * (room_width + room_spacing) * 0.5
+		_add_corridor(corridor_center)
+	_update_frontier(room_index)
+	print(("Room %d/%d | %s | classification: %s | density: %.2f | bias: %.2f | complexity: %.2f"
+		+ " | KEY: %d | WEAPON: %d | WEIGHT: %d") % [
+		room_number, room_count, phase, classification, progression.x, progression.y, progression.z,
+		counts.x, counts.y, counts.z
+	])
 
-	var fill := initial_fill_probability + rng.randf_range(-density_variation, density_variation)
-	var form_weights := Vector3(partition_weight, column_weight, volume_weight)
-	var heights := structure_height_range
-	var retention := 1.0
+
+func _populate_room(
+	room: Room, room_index: int, classification: String, progression: Vector3, emergence_end: int
+) -> Vector3i:
+	var encounter_rng := RandomNumberGenerator.new()
+	encounter_rng.seed = hash([random_seed, Vector2i(room_index, 1)])
+	var available := _encounter_bays(room)
+	var target := clampi(roundi(progression.x), 0, available.size())
+	var bays: Array[Rect2] = []
+	var encounters: Array[int] = []
+	var counts := Vector3i.ZERO
+	var dominant := ENCOUNTER_TYPES.find(classification)
+	var sphere_budget := clampi(sphere_count, 1, SPHERE_SPAWN_POINTS.size())
+	for index in range(target):
+		var weights := _encounter_weights(dominant, progression.y, counts, sphere_budget)
+		if room_index + 1 == emergence_end:
+			_reserve_missing_emergence_types(weights, target - index)
+		var encounter := encounter_rng.rand_weighted(weights)
+		encounters.append(encounter)
+		bays.append(available.pop_at(encounter_rng.randi_range(0, available.size() - 1)))
+		counts[encounter] += 1
+		if room_index + 1 <= emergence_end:
+			_emergence_encounters[encounter] += 1
+
+	var architecture_profile := "NEUTRAL" if room_index == 0 else classification
+	_generate_interior(room, room_index, architecture_profile, progression.z, bays)
+	var remaining_flocks := counts[Encounter.WEAPON]
+	for index in range(encounters.size()):
+		var bay := bays[index]
+		match encounters[index]:
+			Encounter.KEY:
+				var barrier := BARRIER_SCENE.instantiate() as Node3D
+				var center := bay.get_center()
+				var z := center.y + signf(center.y) * (BAY_DEPTH * 0.5 - 0.3)
+				barrier.scale = Vector3.ONE * BARRIER_SCALE
+				barrier.position = Vector3(center.x, 1.5 * BARRIER_SCALE, z)
+				room.add_child(barrier, true)
+			Encounter.WEAPON:
+				var flock_size := ceili(float(sphere_budget) / remaining_flocks)
+				_spawn_flock(room, bay, flock_size)
+				sphere_budget -= flock_size
+				remaining_flocks -= 1
+			Encounter.WEIGHT:
+				var plate := PLATE_SCENE.instantiate() as Node3D
+				var center := bay.get_center()
+				plate.position = Vector3(center.x, 0, center.y)
+				room.add_child(plate, true)
+	if not bays.is_empty():
+		var cube := CUBE_SCENE.instantiate() as IdentityCube
+		var center := bays[0].get_center()
+		cube.name = "EncounterCube"
+		cube.cube_id = 4 + room_index
+		var aisle_edge := Room.DOORWAY_WIDTH * 0.5 - 0.35
+		cube.position = Vector3(center.x, 0.4, signf(center.y) * aisle_edge)
+		room.add_child(cube)
+	return counts
+
+
+func _generate_interior(
+	room: Room, room_index: int, classification: String, complexity: float, clear_areas: Array[Rect2]
+) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([random_seed, Vector2i(room_index, 0)])
+	var variation := density_variation * complexity * 2.0
+	var fill := initial_fill_probability * lerpf(0.4, 1.6, complexity)
+	fill += rng.randf_range(-variation, variation)
+	var fill_bonus := 0.0
+	var weight_multipliers := Vector3.ONE
+	var height_multiplier := 1.0
+	var retention_multiplier := 1.0
 	match classification:
 		"KEY":
-			fill += 0.08
-			form_weights *= Vector3(4.0, 1.0, 1.0)
-			heights *= 1.25
+			fill_bonus = 0.08
+			weight_multipliers = Vector3(4.0, 1.0, 1.0)
+			height_multiplier = 1.25
 		"WEAPON":
-			form_weights *= Vector3(0.35, 2.0, 0.75)
-			retention = weapon_fill_multiplier
+			weight_multipliers = Vector3(0.35, 2.0, 0.75)
+			retention_multiplier = weapon_fill_multiplier
 		"WEIGHT":
-			fill += 0.1
-			form_weights *= Vector3(0.5, 0.75, 4.0)
-			heights *= 0.55
+			fill_bonus = 0.1
+			weight_multipliers = Vector3(0.5, 0.75, 4.0)
+			height_multiplier = 0.55
+	fill = clampf(fill + fill_bonus * complexity, 0.0, 1.0)
+	var form_weights := Vector3(partition_weight, column_weight, volume_weight)
+	form_weights *= Vector3.ONE.lerp(weight_multipliers, complexity)
+	var height_center := Vector2.ONE * (structure_height_range.x + structure_height_range.y) * 0.5
+	var heights := height_center.lerp(structure_height_range, 0.5 + complexity)
+	heights *= lerpf(1.0, height_multiplier, complexity)
+	var retention := lerpf(1.0, retention_multiplier, complexity)
 	room.generate_interior(
-		Vector2i(grid_width, grid_depth), cell_size, clampf(fill, 0.0, 1.0), automaton_iterations,
+		Vector2i(grid_width, grid_depth), cell_size, fill, automaton_iterations,
 		rng, clear_areas, form_weights, heights, footprint_scale_range, retention
 	)
-
-	var encounter_summary := "none" if encounter.is_empty() else "none (no suitable placement)"
-	if side != 0:
-		encounter_summary = _spawn_encounter(room, encounter, side, room_index)
-	if room_spacing > 0.0:
-		if room_index == 0:
-			_add_corridor(Vector3(room_spacing * 0.5, 0, 0))
-		else:
-			var previous := PROTOTYPE_LAYOUT[room_index - 1]
-			_add_corridor(
-				room.position.lerp(_room_center(previous), 0.5),
-				PI * 0.5 if cell.y != previous.y else 0.0
-			)
-	_update_frontier(room_index)
-	print("Room %d | profile: %s | encounters: %s" % [room_index + 1, classification, encounter_summary])
 
 
 func _active_classification() -> String:
@@ -173,81 +269,70 @@ func _active_classification() -> String:
 	return "NEUTRAL" if classification == "UNDEFINED" else classification
 
 
-func _roll_encounter(classification: String, rng: RandomNumberGenerator) -> String:
-	var chance := neutral_encounter_chance
-	match classification:
-		"KEY":
-			chance = key_barrier_chance
-		"WEAPON":
-			chance = weapon_sphere_chance
-		"WEIGHT":
-			chance = weight_plate_chance
-	if chance <= 0.0 or (chance < 1.0 and rng.randf() >= chance):
-		return ""
-	if classification == "NEUTRAL":
-		return ENCOUNTER_PROFILES[rng.randi_range(0, ENCOUNTER_PROFILES.size() - 1)]
-	return classification
+func _encounter_weights(
+	dominant: int, bias: float, counts: Vector3i, sphere_budget: int
+) -> PackedFloat32Array:
+	var weights := PackedFloat32Array([1.0, 1.0, 1.0])
+	if dominant >= 0:
+		weights[dominant] = lerpf(1.0, dominant_encounter_weight, bias)
+	# Repeats remain possible while rooms with several bays tend to offer a mix.
+	for encounter in range(weights.size()):
+		weights[encounter] /= 1.0 + counts[encounter]
+	if counts[Encounter.WEAPON] >= sphere_budget:
+		weights[Encounter.WEAPON] = 0.0
+	return weights
 
 
-func _encounter_side(room: Room, encounter: String, rng: RandomNumberGenerator) -> int:
-	# Leave room for the existing scene geometry and its approach from the center aisle.
-	if encounter.is_empty() or not is_instance_valid(_player):
-		return 0
-	if room_width < BAY_WIDTH + 2.0 * Room.WALL_THICKNESS:
-		return 0
-	if room_depth * 0.5 < BAY_DEPTH + Room.WALL_THICKNESS:
-		return 0
-	if encounter == "KEY" and wall_height < 3.0:
-		return 0
-	var sides: Array[int] = []
-	if (room.openings & Room.Opening.NORTH) == 0:
-		sides.append(-1)
-	if (room.openings & Room.Opening.SOUTH) == 0:
-		sides.append(1)
-	return 0 if sides.is_empty() else sides[rng.randi_range(0, sides.size() - 1)]
+func _reserve_missing_emergence_types(weights: PackedFloat32Array, slots_left: int) -> void:
+	# Use the last available Emergence bays to cover types the player hasn't encountered yet.
+	var missing := 0
+	for encounter in range(weights.size()):
+		if _emergence_encounters[encounter] == 0 and weights[encounter] > 0.0:
+			missing += 1
+	if missing == 0 or slots_left > missing:
+		return
+	for encounter in range(weights.size()):
+		if _emergence_encounters[encounter] > 0:
+			weights[encounter] = 0.0
 
 
-func _spawn_encounter(room: Room, encounter: String, side: int, room_index: int) -> String:
-	var object: Node3D
-	var encounter_name: String
-	match encounter:
-		"KEY":
-			object = BARRIER_SCENE.instantiate()
-			object.position = Vector3(0, 1.5, side * 4.25)
-			encounter_name = "Barrier"
-		"WEAPON":
-			encounter_name = "%d sphere agent(s)" % _spawn_flock(room, side)
-		"WEIGHT":
-			object = PLATE_SCENE.instantiate()
-			object.position = Vector3(0, 0, side * 3.8)
-			encounter_name = "PressurePlate"
-	if object != null:
-		room.add_child(object)
-
-	var cube := CUBE_SCENE.instantiate() as IdentityCube
-	cube.name = "EncounterCube"
-	cube.cube_id = 4 + room_index
-	cube.position = Vector3(-1.65, 0.4, side * 2.15)
-	room.add_child(cube)
-	return "%s, spare cube" % encounter_name
+func _encounter_bays(room: Room) -> Array[Rect2]:
+	var bays: Array[Rect2] = []
+	var aisle_edge := Room.DOORWAY_WIDTH * 0.5
+	var usable_width := room.room_width - 2.0 * Room.WALL_THICKNESS
+	var usable_half_depth := room.room_depth * 0.5 - Room.WALL_THICKNESS
+	if usable_width < BAY_WIDTH or usable_half_depth < aisle_edge + BAY_DEPTH:
+		return bays
+	var columns := mini(3, floori((usable_width - BAY_WIDTH) / BAY_SPACING) + 1)
+	for side in [-1, 1]:
+		var opening := Room.Opening.NORTH if side == -1 else Room.Opening.SOUTH
+		if (room.openings & opening) != 0:
+			continue
+		var z := -aisle_edge - BAY_DEPTH if side == -1 else aisle_edge
+		for column in range(columns):
+			var x := (column - (columns - 1) * 0.5) * BAY_SPACING
+			bays.append(Rect2(x - BAY_WIDTH * 0.5, z, BAY_WIDTH, BAY_DEPTH))
+	return bays
 
 
-func _spawn_flock(room: Room, side: int) -> int:
-	var count := clampi(sphere_count, 1, SPHERE_SPAWN_POINTS.size())
-	var inset := Room.WALL_THICKNESS + SphereAgent.BODY_RADIUS
-	var half_bounds := Vector2(room.room_width, room.room_depth) * 0.5 - Vector2.ONE * inset
+func _spawn_flock(room: Room, bay: Rect2, count: int) -> void:
+	var flock := Node3D.new()
+	flock.name = "SphereEncounter"
+	var center := bay.get_center()
+	flock.position = Vector3(center.x, 0, center.y)
+	room.add_child(flock, true)
+	var half_bounds := bay.size * 0.5 - Vector2.ONE * (SphereAgent.BODY_RADIUS + 0.05)
 	for index in range(count):
 		var sphere := SPHERE_SCENE.instantiate() as SphereAgent
 		var point := SPHERE_SPAWN_POINTS[index]
-		sphere.position = Vector3(point.x, 1.5, side * point.y)
+		sphere.position = Vector3(point.x, 1.5, point.y)
 		sphere.room_bounds = Rect2(-half_bounds, half_bounds * 2.0)
 		sphere.neighbor_radius = sphere_neighbor_radius
 		sphere.separation_radius = sphere_separation_radius
 		sphere.separation_weight = sphere_separation_weight
 		sphere.cohesion_weight = sphere_cohesion_weight
 		sphere.alignment_weight = sphere_alignment_weight
-		room.add_child(sphere, true)
-	return count
+		flock.add_child(sphere, true)
 
 
 func _update_frontier(room_index: int) -> void:
@@ -255,30 +340,25 @@ func _update_frontier(room_index: int) -> void:
 		remove_child(_frontier)
 		_frontier.queue_free()
 		_frontier = null
-	if room_index + 1 >= PROTOTYPE_LAYOUT.size():
+	if room_index + 1 >= room_count:
 		return
 
 	# Close the unbuilt end until its floor and connector are ready, including for thrown cubes.
-	var cell := PROTOTYPE_LAYOUT[room_index]
-	var direction := PROTOTYPE_LAYOUT[room_index + 1] - cell
-	var normal := Vector3(direction.x, 0, direction.y)
-	var tangent := Vector3(absf(normal.z), 0, absf(normal.x))
 	_frontier = StaticBody3D.new()
 	_frontier.name = "UnbuiltConnection"
-	_frontier.position = _room_center(cell) + normal * Vector3(room_width, 0, room_depth) * 0.5
+	_frontier.position = _room_center(room_index) + Vector3.RIGHT * room_width * 0.5
 	Room.add_box(
 		_frontier,
-		Vector3.UP * wall_height * 0.5 - normal * Room.WALL_THICKNESS * 0.5,
-		tangent * Room.DOORWAY_WIDTH + normal.abs() * Room.WALL_THICKNESS + Vector3.UP * wall_height
+		Vector3(-Room.WALL_THICKNESS * 0.5, wall_height * 0.5, 0),
+		Vector3(Room.WALL_THICKNESS, wall_height, Room.DOORWAY_WIDTH)
 	)
 	add_child(_frontier)
 
 
-func _add_corridor(center: Vector3, yaw: float = 0.0) -> void:
+func _add_corridor(center: Vector3) -> void:
 	var corridor := StaticBody3D.new()
 	corridor.name = "Corridor"
 	corridor.position = center
-	corridor.rotation.y = yaw
 	var outer_width := Room.DOORWAY_WIDTH + 2.0 * Room.WALL_THICKNESS
 	Room.add_box(
 		corridor,
