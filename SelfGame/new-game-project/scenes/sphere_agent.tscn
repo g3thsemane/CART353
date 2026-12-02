@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://b8m11lv21qffh"]
 
 [ext_resource type="Script" uid="uid://b85ix8w00ny4d" path="res://scripts/sphere_agent.gd" id="1_wvty1"]
+[ext_resource type="Material" path="res://materials/object_white.tres" id="2_white"]
 
 [sub_resource type="SphereMesh" id="SphereMesh_g4v7s"]
 
@@ -12,6 +13,7 @@ motion_mode = 1
 script = ExtResource("1_wvty1")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1429800734]
+material_override = ExtResource("2_white")
 mesh = SubResource("SphereMesh_g4v7s")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1902387716]

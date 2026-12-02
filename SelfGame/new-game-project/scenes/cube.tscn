@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://clni3qdxarl63"]
 
 [ext_resource type="Script" uid="uid://c8mhimq1ehltn" path="res://scripts/cube.gd" id="1_7ufek"]
+[ext_resource type="Material" path="res://materials/object_white.tres" id="2_white"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_g4v7s"]
 size = Vector3(0.7, 0.7, 0.7)
@@ -14,6 +15,7 @@ max_contacts_reported = 8
 script = ExtResource("1_7ufek")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1424711964]
+material_override = ExtResource("2_white")
 mesh = SubResource("BoxMesh_g4v7s")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=314860262]

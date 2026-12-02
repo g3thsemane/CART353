@@ -2,10 +2,16 @@
 
 [ext_resource type="Script" path="res://scripts/room.gd" id="1_room"]
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ceiling"]
+resource_local_to_scene = true
+shading_mode = 0
+albedo_color = Color(1.12, 1.12, 1.12, 1)
+
 [node name="Room" type="StaticBody3D"]
 script = ExtResource("1_room")
+ceiling_material = SubResource("StandardMaterial3D_ceiling")
 
 [node name="RoomLight" type="OmniLight3D" parent="."]
-light_energy = 0.683
-shadow_enabled = true
-omni_attenuation = 0.01
+light_energy = 0.43
+light_volumetric_fog_energy = 0.22
+omni_attenuation = 0.18

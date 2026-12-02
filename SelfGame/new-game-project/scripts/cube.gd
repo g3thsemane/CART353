@@ -47,6 +47,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var normal: Vector3 = state.get_contact_local_normal(i)
 		if -incoming_velocity.dot(normal) >= MIN_WEAPON_IMPACT_SPEED:
 			register_use("WEAPON")
+			sphere.play_impact_feedback.call_deferred()
 			if get_classification() == "WEAPON":
 				sphere.retreat_from_weapon_hit()
 			return
